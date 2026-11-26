@@ -74,6 +74,7 @@ function render() {
 }
 
 function fuelLine(agg) {
+  if (!agg.count) return `<div class="row"><span>Бензин на роботу</span><span class="muted">—</span></div>`;
   if (agg.noFuel && agg.fuelWork === 0) return `<div class="row"><span>Бензин на роботу</span><span class="muted">немає заправок</span></div>`;
   const approx = agg.estimated || agg.noFuel ? '≈ ' : '';
   return `<div class="row"><span>Бензин на роботу</span><span class="minus">${approx}−${kc(agg.fuelWork)}</span></div>`;
