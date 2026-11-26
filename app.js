@@ -86,7 +86,7 @@ function moneyRows(agg, rateLabel) {
     <div class="row"><span>Флотилія ${rateLabel}</span><span class="minus">−${kc(agg.fee)}</span></div>
     <div class="row"><span>Після %</span><span>${kc(agg.afterFee)}</span></div>
     ${fuelLine(agg)}
-    <div class="row total"><span>Чистими</span><span>${kc(agg.net)}</span></div>`;
+    <div class="row total"><span>Чистими (мінус % і бензин)</span><span>${agg.noFuel && !agg.fuelWork ? '<span class="muted">додай заправку</span>' : (agg.estimated || agg.noFuel ? '≈ ' : '') + kc(agg.net)}</span></div>`;
 }
 
 const VIEWS = {
@@ -147,7 +147,9 @@ const VIEWS = {
       html += `<section class="card">
         <div class="wk-head"><b>${dmy(w.start)} – ${dmy(w.end, true)}</b><span class="pill">${w.rate} %</span></div>
         <div class="row small"><span>${kc(w.gross)} − ${kc(w.fee)}</span><span><b>${kc(w.afterFee)}</b> після %</span></div>
-        <div class="row small"><span>${km(w.km)}</span><span>чистими ${w.noFuel && !w.fuelWork ? '—' : (w.estimated ? '≈ ' : '') + kc(w.net)}</span></div>
+        <div class="row small"><span>${km(w.km)}</span><span>${w.noFuel && !w.fuelWork
+          ? '<span class="muted">мінус бензин: додай заправку</span>'
+          : `мінус бензин: <b>${w.estimated || w.noFuel ? '≈ ' : ''}${kc(w.net)}</b>`}</span></div>
         <div class="list" style="margin-top:6px">
           ${list.map((r) => `
             <button class="item" data-edit-day="${esc(r.id)}">
