@@ -1,0 +1,477 @@
+// app.js — інтерфейс. Дані зберігаються тільки на телефоні (localStorage).
+import * as C from './calc.js';
+import { parseWorkbook, buildWorkbook } from './excel.js';
+
+const KEY = 'robota.v1';
+const $ = (s) => document.querySelector(s);
+const main = $('#main');
+const overlay = $('#overlay');
+const sheet = $('#sheet');
+
+// ---------- дані ----------
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY));
+    if (s && Array.isArray(s.days)) return { days: s.days, fuels: s.fuels || [] };
+  } catch { /* пошкоджені дані — почнемо з нуля */ }
+  return { days: [], fuels: [] };
+}
+let state = load();
+function save() {
+  localStorage.setItem(KEY, JSON.stringify(state));
+}
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+// Просимо браузер не видаляти дані автоматично.
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+// ---------- формат ----------
+const nf0 = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 0 });
+const nf1 = new Intl.NumberFormat('uk-UA', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const nf2 = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 2 });
+const kc = (n) => (n == null || !isFinite(n) ? '—' : nf0.format(Math.round(n)) + ' Kč');
+const km = (n) => (n == null || !isFinite(n) ? '—' : nf0.format(Math.round(n)) + ' км');
+const l100 = (n) => (n == null || !isFinite(n) || n <= 0 ? '—' : nf1.format(n) + ' л/100');
+const DOW = ['нд', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+const MONTHS = ['січень', 'лютий', 'березень', 'квітень', 'травень', 'червень', 'липень',
+  'серпень', 'вересень', 'жовтень', 'листопад', 'грудень'];
+function dmy(iso, year = false) {
+  const [y, m, d] = iso.split('-');
+  return year ? `${d}.${m}.${y}` : `${d}.${m}`;
+}
+const dow = (iso) => DOW[C.parseISO(iso).getUTCDay()];
+const monthName = (key) => {
+  const [y, m] = key.split('-');
+  return `${MONTHS[Number(m) - 1]} ${y}`;
+};
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function parseNum(s) {
+  if (s == null) return null;
+  const t = String(s).trim().replace(/\s/g, '').replace(',', '.');
+  if (t === '') return null;
+  const n = Number(t);
+  return isFinite(n) ? n : NaN;
+}
+const showNum = (n) => (n == null ? '' : String(n).replace('.', ','));
+
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
+}
+
+// ---------- екрани ----------
+let tab = 'home';
+const TITLES = { home: 'Робота', days: 'Робочі дні', fuels: 'Заправки', more: 'За весь час' };
+
+function render() {
+  const a = C.analyze(state, C.todayISO());
+  main.innerHTML = VIEWS[tab](a);
+  $('#title').textContent = TITLES[tab];
+  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+}
+
+function fuelLine(agg) {
+  if (agg.noFuel && agg.fuelWork === 0) return `<div class="row"><span>Бензин на роботу</span><span class="muted">немає заправок</span></div>`;
+  const approx = agg.estimated || agg.noFuel ? '≈ ' : '';
+  return `<div class="row"><span>Бензин на роботу</span><span class="minus">${approx}−${kc(agg.fuelWork)}</span></div>`;
+}
+
+function moneyRows(agg, rateLabel) {
+  return `
+    <div class="row"><span>Заробіток</span><span>${kc(agg.gross)}</span></div>
+    <div class="row"><span>Флотилія ${rateLabel}</span><span class="minus">−${kc(agg.fee)}</span></div>
+    <div class="row"><span>Після %</span><span>${kc(agg.afterFee)}</span></div>
+    ${fuelLine(agg)}
+    <div class="row total"><span>Чистими</span><span>${kc(agg.net)}</span></div>`;
+}
+
+const VIEWS = {
+  home(a) {
+    const w = a.curWeek;
+    const m = a.curMonth;
+    const nt = C.nextTier(w.gross);
+    const hint = nt
+      ? `До ${nt.rate} % флотилії цього тижня: ще <b>${kc(nt.need)}</b>`
+      : `Цього тижня найменший відсоток — 6 %`;
+    const empty = !state.days.length ? `
+      <section class="card empty">
+        <p><b>Ще немає записів.</b><br><span class="muted">Можна підтягнути твій файл РОБОТА.xlsx із OneDrive.</span></p>
+        <button class="btn wide" data-act="import">📥 Імпорт з Excel</button>
+      </section>` : '';
+    return `
+      <div class="actions">
+        <button class="btn primary big" data-act="add-day">＋ Робочий день</button>
+        <button class="btn big" data-act="add-fuel">⛽ Заправка</button>
+      </div>
+      ${empty}
+      <section class="card">
+        <h2>Цей тиждень <span class="muted">${dmy(w.start)} – ${dmy(w.end)}</span></h2>
+        <div class="big">${kc(w.afterFee)}</div>
+        <div class="big-label">після відсотка флотилії</div>
+        <div class="rows">
+          ${moneyRows(w, `(${w.rate} %)`)}
+          <div class="row"><span>Проїхав по роботі</span><span>${km(w.km)} · ${w.count} дн.</span></div>
+        </div>
+        <div class="hint">${hint}${a.weekOpen ? '<br><span class="muted small">Тиждень ще не закінчився (до нд 23:59) — % може змінитися.</span>' : ''}</div>
+      </section>
+      <section class="card">
+        <h2>Місяць <span class="muted">${monthName(m.key)}</span></h2>
+        <div class="big">${kc(m.afterFee)}</div>
+        <div class="big-label">після відсотка флотилії</div>
+        <div class="rows">
+          ${moneyRows(m, '')}
+          <div class="row"><span>Проїхав по роботі</span><span>${km(m.km)} · ${m.count} дн.</span></div>
+          <div class="row"><span>Розхід (авто)</span><span>${l100(m.carCons)}</span></div>
+        </div>
+      </section>`;
+  },
+
+  days(a) {
+    if (!a.rows.length) return `<section class="card empty"><p class="muted">Записів ще немає.</p>
+      <button class="btn primary wide" data-act="add-day">＋ Робочий день</button></section>`;
+    const byWeek = new Map();
+    for (const r of [...a.rows].reverse()) {
+      if (!byWeek.has(r.week)) byWeek.set(r.week, []);
+      byWeek.get(r.week).push(r);
+    }
+    let html = `<div class="actions" style="grid-template-columns:1fr"><button class="btn primary big" data-act="add-day">＋ Робочий день</button></div>`;
+    for (const w of a.weeks) {
+      const list = byWeek.get(w.key) || [];
+      html += `<section class="card">
+        <div class="wk-head"><b>${dmy(w.start)} – ${dmy(w.end, true)}</b><span class="pill">${w.rate} %</span></div>
+        <div class="row small"><span>${kc(w.gross)} − ${kc(w.fee)}</span><span><b>${kc(w.afterFee)}</b> після %</span></div>
+        <div class="row small"><span>${km(w.km)}</span><span>чистими ${w.noFuel && !w.fuelWork ? '—' : (w.estimated ? '≈ ' : '') + kc(w.net)}</span></div>
+        <div class="list" style="margin-top:6px">
+          ${list.map((r) => `
+            <button class="item" data-edit-day="${esc(r.id)}">
+              <span class="t">${dow(r.date)}, ${dmy(r.date)}</span><span class="r">${kc(r.money)}</span>
+              <span class="s">${km(r.km)} · ${l100(r.cons)}</span><span class="s r">−${r.rate} % = ${kc(r.afterFee)}</span>
+            </button>`).join('')}
+        </div>
+      </section>`;
+    }
+    return html;
+  },
+
+  fuels(a) {
+    const f = a.total.fuel;
+    let html = `<div class="actions" style="grid-template-columns:1fr"><button class="btn primary big" data-act="add-fuel">⛽ Заправка</button></div>`;
+    if (!a.intervals.length) return html + `<section class="card empty"><p class="muted">Заправок ще немає.<br>Після заправки впиши: скільки заплатив, літри, де, а також пробіг і розхід з бортового компʼютера від минулої заправки.</p></section>`;
+    html += `<section class="card"><h2>Підсумок</h2><div class="rows">
+      <div class="row"><span>Витрачено на бензин</span><span>${kc(f.spent)}</span></div>
+      <div class="row"><span>Залито</span><span>${nf1.format(f.liters)} л</span></div>
+      <div class="row"><span>Розхід за авто</span><span>${l100(f.carCons)}</span></div>
+      <div class="row"><span>Розхід за моїм розрахунком</span><span>${l100(f.myCons)}</span></div>
+    </div></section>`;
+    html += `<section class="card"><div class="list">`;
+    for (const it of [...a.intervals].reverse()) {
+      const x = it.fuel;
+      const price = x.pricePerL || (x.total && x.liters ? x.total / x.liters : 0);
+      const split = it.share != null
+        ? `робота ${km(it.workKm)} (${kc(it.workCost)}) · особисто ${km(it.personalKm)} (${kc(it.personalCost)})`
+        : 'впиши пробіг від минулої заправки, щоб поділити на роботу/особисте';
+      const warn = it.share != null && it.workKm > x.kmSince
+        ? `<span class="s warn" style="grid-column:1/-1">⚠ робочих км (${km(it.workKm)}) більше, ніж пробіг з авто — перевір цифри</span>` : '';
+      html += `<button class="item" data-edit-fuel="${esc(x.id)}">
+        <span class="t">${dmy(x.date, true)}${x.place ? ' · ' + esc(x.place) : ''}</span><span class="r">${kc(x.total)}</span>
+        <span class="s">${x.liters ? nf2.format(x.liters) + ' л' : '—'}${price ? ' · ' + nf2.format(price) + ' Kč/л' : ''}${x.kmSince ? ' · ' + km(x.kmSince) : ''}</span>
+        <span class="s r">авто ${l100(x.cons)} · мій ${l100(it.myCons)}</span>
+        <span class="s" style="grid-column:1/-1">${split}</span>${warn}
+      </button>`;
+    }
+    return html + `</div></section>`;
+  },
+
+  more(a) {
+    const t = a.total;
+    const f = t.fuel;
+    const first = a.rows.length ? dmy(a.rows[0].date, true) : '—';
+    return `
+      <section class="card">
+        <h2>Робота <span class="muted">з ${first}</span></h2>
+        <div class="rows">
+          <div class="row"><span>Робочих днів</span><span>${t.count}</span></div>
+          <div class="row"><span>Проїхав по роботі</span><span>${km(t.km)}</span></div>
+          ${moneyRows(t, '')}
+          <div class="row"><span>Розхід (авто, по днях)</span><span>${l100(t.carCons)}</span></div>
+        </div>
+      </section>
+      <section class="card">
+        <h2>Бензин і машина</h2>
+        <div class="rows">
+          <div class="row"><span>Заправок</span><span>${f.count}</span></div>
+          <div class="row"><span>Витрачено на бензин</span><span>${kc(f.spent)}</span></div>
+          <div class="row"><span>з них особисто</span><span>${kc(f.personalCost)}</span></div>
+          <div class="row"><span>Залито</span><span>${nf1.format(f.liters)} л</span></div>
+          <div class="row"><span>Пробіг між заправками (авто)</span><span>${km(f.kmCar)}</span></div>
+          <div class="row"><span>з них особисто</span><span>${km(f.personalKm)}</span></div>
+          <div class="row"><span>Розхід за авто</span><span>${l100(f.carCons)}</span></div>
+          <div class="row"><span>Розхід за моїм розрахунком</span><span>${l100(f.myCons)}</span></div>
+        </div>
+        <p class="muted small" style="margin:10px 0 0">Мій розрахунок: літри заправки ÷ км від минулої заправки × 100 (точно, якщо заправляєшся до повного бака). Бензин ділю на роботу й особисте пропорційно км.</p>
+      </section>
+      <section class="card stack">
+        <h2>Excel</h2>
+        <button class="btn primary wide" data-act="export">📤 Експорт у Excel</button>
+        <button class="btn wide" data-act="import">📥 Імпорт з Excel</button>
+        <p class="muted small" style="margin:0">Експорт: файл у форматі твого РОБОТА.xlsx (+ листи «Заправки» і «Тижні»). Збережи його в OneDrive замість старого. Імпорт замінює всі записи в додатку даними з файлу.</p>
+      </section>
+      <p class="muted small" style="text-align:center">Дані зберігаються тільки на цьому телефоні. Роби експорт раз на тиждень — це твоя резервна копія.</p>`;
+  },
+};
+
+// ---------- форми ----------
+function field(name, label, value, opts = {}) {
+  const type = opts.type || 'text';
+  const mode = opts.mode ? ` inputmode="${opts.mode}"` : '';
+  const list = opts.list ? ` list="${opts.list}"` : '';
+  const ph = opts.ph ? ` placeholder="${esc(opts.ph)}"` : '';
+  return `<label class="field" data-f="${name}"><span>${label}</span>
+    <input name="${name}" type="${type}"${mode}${list}${ph} value="${esc(value ?? '')}" enterkeyhint="next"></label>`;
+}
+
+function openSheet(html, onSubmit, onInput) {
+  sheet.innerHTML = html;
+  overlay.hidden = false;
+  document.body.style.overflow = 'hidden';
+  sheet.onsubmit = (e) => { e.preventDefault(); onSubmit(new FormData(sheet)); };
+  sheet.oninput = onInput || null;
+  if (onInput) onInput();
+  // фокус на першому числовому полі — одразу клавіатура
+  const first = sheet.querySelector('input[inputmode]');
+  if (first) setTimeout(() => first.focus(), 60);
+}
+function closeSheet() {
+  overlay.hidden = true;
+  document.body.style.overflow = '';
+  sheet.innerHTML = '';
+}
+overlay.addEventListener('click', (e) => { if (e.target === overlay) closeSheet(); });
+sheet.addEventListener('click', (e) => {
+  if (e.target.closest('[data-close]')) { e.preventDefault(); closeSheet(); }
+});
+// Enter / «Далі» на клавіатурі переходить до наступного поля, на останньому — зберігає.
+sheet.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+  const inputs = [...sheet.querySelectorAll('input:not([type=date])')];
+  const i = inputs.indexOf(e.target);
+  if (i >= 0 && i < inputs.length - 1) {
+    e.preventDefault();
+    inputs[i + 1].focus();
+  }
+});
+
+function bad(name, on) {
+  const f = sheet.querySelector(`[data-f="${name}"]`);
+  if (f) f.classList.toggle('bad', on);
+  return on;
+}
+
+function dayForm(day) {
+  const d = day || { date: C.todayISO() };
+  openSheet(`
+    <h3>${day ? 'Робочий день' : 'Новий робочий день'}<button type="button" class="x" data-close aria-label="Закрити">×</button></h3>
+    ${field('date', 'Дата', d.date, { type: 'date' })}
+    <div class="grid2">
+      ${field('km', 'Проїхав, км', showNum(d.km), { mode: 'decimal', ph: '0' })}
+      ${field('money', 'Заробив, Kč', showNum(d.money), { mode: 'decimal', ph: '0' })}
+    </div>
+    ${field('cons', 'Розхід з авто, л/100 км', showNum(d.cons), { mode: 'decimal', ph: 'напр. 8,5' })}
+    <div class="sheet-actions${day ? '' : ' one'}">
+      ${day ? '<button type="button" class="btn danger" data-del>Видалити</button>' : ''}
+      <button type="submit" class="btn primary">Зберегти</button>
+    </div>`,
+  (fd) => {
+    const date = fd.get('date');
+    const kmV = parseNum(fd.get('km'));
+    const money = parseNum(fd.get('money'));
+    const cons = parseNum(fd.get('cons'));
+    let err = bad('date', !date);
+    err = bad('km', kmV == null || isNaN(kmV) || kmV < 0) || err;
+    err = bad('money', money == null || isNaN(money) || money < 0) || err;
+    err = bad('cons', cons != null && (isNaN(cons) || cons < 0 || cons > 40)) || err;
+    if (err) return toast('Перевір червоні поля');
+    const rec = { id: day ? day.id : uid(), date, km: kmV, money, cons: cons || null };
+    if (day) state.days = state.days.map((x) => (x.id === day.id ? rec : x));
+    else state.days.push(rec);
+    save(); closeSheet(); render();
+    toast(day ? 'Змінено' : `Збережено: ${kc(money)}, ${km(kmV)}`);
+  });
+  const del = sheet.querySelector('[data-del]');
+  if (del) del.onclick = () => {
+    if (!confirm(`Видалити день ${dmy(day.date, true)}?`)) return;
+    state.days = state.days.filter((x) => x.id !== day.id);
+    save(); closeSheet(); render(); toast('Видалено');
+  };
+}
+
+function fuelForm(fuel) {
+  const f = fuel || { date: C.todayISO() };
+  // Підказки місць: найчастіші зверху
+  const counts = {};
+  for (const x of state.fuels) if (x.place) counts[x.place] = (counts[x.place] || 0) + 1;
+  const places = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+  openSheet(`
+    <h3>${fuel ? 'Заправка' : 'Нова заправка'}<button type="button" class="x" data-close aria-label="Закрити">×</button></h3>
+    ${field('date', 'Дата', f.date, { type: 'date' })}
+    <div class="grid2">
+      ${field('total', 'Заплатив, Kč', showNum(f.total), { mode: 'decimal', ph: '0' })}
+      ${field('liters', 'Літрів', showNum(f.liters), { mode: 'decimal', ph: '0' })}
+    </div>
+    ${field('pricePerL', 'Ціна за літр, Kč', showNum(f.pricePerL), { mode: 'decimal', ph: 'необовʼязково' })}
+    ${field('place', 'Де заправлявся', f.place, { list: 'places', ph: 'напр. Orlen біля дому' })}
+    <datalist id="places">${places.map((p) => `<option value="${esc(p)}">`).join('')}</datalist>
+    <div class="muted small" style="margin:4px 0 8px">З бортового компʼютера — від минулої заправки до цієї:</div>
+    <div class="grid2">
+      ${field('kmSince', 'Проїхав, км', showNum(f.kmSince), { mode: 'decimal', ph: '0' })}
+      ${field('cons', 'Розхід, л/100', showNum(f.cons), { mode: 'decimal', ph: 'напр. 8,4' })}
+    </div>
+    <div class="calc" id="calc"></div>
+    <div class="sheet-actions${fuel ? '' : ' one'}">
+      ${fuel ? '<button type="button" class="btn danger" data-del>Видалити</button>' : ''}
+      <button type="submit" class="btn primary">Зберегти</button>
+    </div>`,
+  (fd) => {
+    const date = fd.get('date');
+    const total = parseNum(fd.get('total'));
+    const liters = parseNum(fd.get('liters'));
+    const price = parseNum(fd.get('pricePerL'));
+    const kmSince = parseNum(fd.get('kmSince'));
+    const cons = parseNum(fd.get('cons'));
+    let err = bad('date', !date);
+    err = bad('total', total == null || isNaN(total) || total <= 0) || err;
+    err = bad('liters', liters != null && (isNaN(liters) || liters < 0)) || err;
+    err = bad('pricePerL', price != null && (isNaN(price) || price < 0)) || err;
+    err = bad('kmSince', kmSince != null && (isNaN(kmSince) || kmSince < 0)) || err;
+    err = bad('cons', cons != null && (isNaN(cons) || cons < 0 || cons > 40)) || err;
+    if (err) return toast('Перевір червоні поля');
+    const rec = { id: fuel ? fuel.id : uid(), date, total, liters: liters || 0, pricePerL: price || 0,
+      place: String(fd.get('place') || '').trim(), kmSince: kmSince || 0, cons: cons || null };
+    if (fuel) state.fuels = state.fuels.map((x) => (x.id === fuel.id ? rec : x));
+    else state.fuels.push(rec);
+    save(); closeSheet(); render();
+    toast(fuel ? 'Змінено' : `Заправку збережено: ${kc(total)}`);
+  },
+  () => {
+    // Живий підрахунок «мого» розходу поруч із розходом авто
+    const g = (n) => parseNum(sheet.querySelector(`[name=${n}]`)?.value);
+    const l = g('liters'), k = g('kmSince'), t = g('total'), c = g('cons');
+    const parts = [];
+    if (l > 0 && k > 0) {
+      const my = (l / k) * 100;
+      let s = `Мій розрахунок: <b>${nf1.format(my)} л/100</b>`;
+      if (c > 0) s += ` (авто ${nf1.format(c)}, різниця ${my - c >= 0 ? '+' : ''}${nf1.format(my - c)})`;
+      parts.push(s);
+    }
+    if (t > 0 && l > 0) parts.push(`Виходить ${nf2.format(t / l)} Kč/л`);
+    sheet.querySelector('#calc').innerHTML = parts.join('<br>');
+  });
+  const del = sheet.querySelector('[data-del]');
+  if (del) del.onclick = () => {
+    if (!confirm(`Видалити заправку ${dmy(fuel.date, true)}?`)) return;
+    state.fuels = state.fuels.filter((x) => x.id !== fuel.id);
+    save(); closeSheet(); render(); toast('Видалено');
+  };
+}
+
+// ---------- Excel ----------
+let excelLoading;
+function loadExcelJS() {
+  if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
+  excelLoading ||= new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = 'vendor/exceljs.min.js';
+    s.onload = () => res(window.ExcelJS);
+    s.onerror = () => { excelLoading = null; rej(new Error('Не вдалося завантажити ExcelJS')); };
+    document.head.appendChild(s);
+  });
+  return excelLoading;
+}
+
+async function doExport() {
+  try {
+    toast('Готую файл…');
+    const ExcelJS = await loadExcelJS();
+    const wb = buildWorkbook(ExcelJS, state, C.analyze(state, C.todayISO()));
+    const buf = await wb.xlsx.writeBuffer();
+    const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const file = new File([buf], 'РОБОТА.xlsx', { type });
+    // На iPhone відкриється меню «Поділитися» → «Зберегти у Файли» / OneDrive
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: 'РОБОТА.xlsx' });
+        return;
+      } catch (e) {
+        if (e.name === 'AbortError') return;
+      }
+    }
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'РОБОТА.xlsx';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  } catch (e) {
+    toast('Помилка експорту: ' + e.message);
+  }
+}
+
+async function doImport(file) {
+  try {
+    const ExcelJS = await loadExcelJS();
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(await file.arrayBuffer());
+    const { days, fuels, hasFuelSheet } = parseWorkbook(wb);
+    if (!days.length && !fuels.length) return toast('У файлі не знайшов записів');
+    const sum = days.reduce((s, d) => s + d.money, 0);
+    const msg = `У файлі: ${days.length} днів (${kc(sum)})${hasFuelSheet ? `, ${fuels.length} заправок` : ''}.\n\n`
+      + `Замінити ними записи в додатку?` + (hasFuelSheet ? '' : '\n(Заправки в додатку залишаться — у файлі їх немає.)');
+    if (!confirm(msg)) return;
+    state.days = days.map((d) => ({ id: uid(), ...d }));
+    if (hasFuelSheet) state.fuels = fuels.map((f) => ({ id: uid(), ...f }));
+    save(); render();
+    toast(`Імпортовано ${days.length} днів`);
+  } catch (e) {
+    toast('Не вдалося прочитати файл: ' + e.message);
+  }
+}
+
+// ---------- події ----------
+$('#tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-tab]');
+  if (!b) return;
+  tab = b.dataset.tab;
+  render();
+  window.scrollTo(0, 0);
+});
+
+main.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-act],[data-edit-day],[data-edit-fuel]');
+  if (!t) return;
+  if (t.dataset.editDay) return dayForm(state.days.find((x) => x.id === t.dataset.editDay));
+  if (t.dataset.editFuel) return fuelForm(state.fuels.find((x) => x.id === t.dataset.editFuel));
+  const act = t.dataset.act;
+  if (act === 'add-day') dayForm();
+  else if (act === 'add-fuel') fuelForm();
+  else if (act === 'export') doExport();
+  else if (act === 'import') $('#file').click();
+});
+
+$('#file').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (f) doImport(f);
+});
+
+// Ярлики з іконки: ?add=day / ?add=fuel
+const q = new URLSearchParams(location.search).get('add');
+render();
+if (q === 'day') dayForm();
+if (q === 'fuel') fuelForm();
+
+// Офлайн-робота
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}

@@ -1,0 +1,4 @@
+.claude/
+node_modules/
+*.xlsx
+seed*.json

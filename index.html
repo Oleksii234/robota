@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Робота</title>
+  <meta name="theme-color" content="#0f766e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Робота">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <h1 id="title">Робота</h1>
+  </header>
+
+  <main id="main"></main>
+
+  <nav class="tabs" id="tabs">
+    <button data-tab="home" class="active"><span class="ic">🏠</span>Головна</button>
+    <button data-tab="days"><span class="ic">📅</span>Дні</button>
+    <button data-tab="fuels"><span class="ic">⛽</span>Заправки</button>
+    <button data-tab="more"><span class="ic">📊</span>Усе</button>
+  </nav>
+
+  <div class="overlay" id="overlay" hidden>
+    <form class="sheet" id="sheet" autocomplete="off" novalidate></form>
+  </div>
+  <div class="toast" id="toast" hidden></div>
+  <input type="file" id="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
