@@ -1,6 +1,6 @@
 // app.js — інтерфейс. Дані зберігаються тільки на телефоні (localStorage).
 import * as C from './calc.js';
-import { parseWorkbook, buildWorkbook } from './excel.js';
+import { parseWorkbook, buildWorkbook, parsePasted } from './excel.js';
 
 const KEY = 'robota.v1';
 const $ = (s) => document.querySelector(s);
@@ -100,7 +100,10 @@ const VIEWS = {
     const empty = !state.days.length ? `
       <section class="card empty">
         <p><b>Ще немає записів.</b><br><span class="muted">Можна підтягнути твій файл РОБОТА.xlsx із OneDrive.</span></p>
-        <button class="btn wide" data-act="import">📥 Імпорт з Excel</button>
+        <div class="stack">
+          <button class="btn primary wide" data-act="paste">📋 Вставити з Excel</button>
+          <button class="btn wide" data-act="import">📥 Імпорт файлу .xlsx</button>
+        </div>
       </section>` : '';
     return `
       <div class="actions">
@@ -217,7 +220,8 @@ const VIEWS = {
       <section class="card stack">
         <h2>Excel</h2>
         <button class="btn primary wide" data-act="export">📤 Експорт у Excel</button>
-        <button class="btn wide" data-act="import">📥 Імпорт з Excel</button>
+        <button class="btn wide" data-act="paste">📋 Вставити з Excel (копіювати клітинки)</button>
+        <button class="btn wide" data-act="import">📥 Імпорт файлу .xlsx</button>
         <p class="muted small" style="margin:0">Експорт: файл у форматі твого РОБОТА.xlsx (+ листи «Заправки» і «Тижні»). Збережи його в OneDrive замість старого. Імпорт замінює всі записи в додатку даними з файлу.</p>
       </section>
       <p class="muted small" style="text-align:center">Дані зберігаються тільки на цьому телефоні. Роби експорт раз на тиждень — це твоя резервна копія.</p>`;
@@ -378,6 +382,39 @@ function fuelForm(fuel) {
   };
 }
 
+// Імпорт без файлу: у Excel на телефоні виділяєш клітинки, «Копіювати», тут — «Вставити».
+function pasteForm() {
+  openSheet(`
+    <h3>Вставити з Excel<button type="button" class="x" data-close aria-label="Закрити">×</button></h3>
+    <ol class="muted small" style="margin:0 0 10px;padding-left:18px">
+      <li>Відкрий таблицю РОБОТА в Excel.</li>
+      <li>Торкнись клітинки <b>A1</b> і потягни виділення до останнього рядка в колонці <b>D</b> (або торкнись заголовків колонок A–D).</li>
+      <li>«Копіювати», повернись сюди, натисни в поле нижче → «Вставити».</li>
+    </ol>
+    <label class="field"><span>Дані (ДАТА · КМ · ГРОШІ · РАЗХОД)</span>
+      <textarea name="data" rows="6" style="width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);font-size:16px"></textarea></label>
+    <div class="calc" id="calc"></div>
+    <div class="sheet-actions one"><button type="submit" class="btn primary">Імпортувати</button></div>`,
+  (fd) => {
+    const days = parsePasted(fd.get('data'));
+    if (!days.length) return toast('Не знайшов рядків з датою — перевір, що скопіював колонки A–D');
+    const sum = days.reduce((s, d) => s + d.money, 0);
+    if (state.days.length && !confirm(`Знайдено ${days.length} днів (${kc(sum)}).\nЗамінити ними записи в додатку? Заправки залишаться.`)) return;
+    state.days = days.map((d) => ({ id: uid(), ...d }));
+    save(); closeSheet(); render();
+    toast(`Імпортовано ${days.length} днів, ${kc(sum)}`);
+  },
+  () => {
+    const ta = sheet.querySelector('textarea');
+    const days = parsePasted(ta ? ta.value : '');
+    const sum = days.reduce((s, d) => s + d.money, 0);
+    sheet.querySelector('#calc').innerHTML = days.length
+      ? `Знайдено <b>${days.length}</b> днів: ${dmy(days[0].date, true)} – ${dmy(days[days.length - 1].date, true)}, ${kc(sum)}`
+      : '';
+  });
+  setTimeout(() => sheet.querySelector('textarea')?.focus(), 60);
+}
+
 // ---------- Excel ----------
 let excelLoading;
 function loadExcelJS() {
@@ -458,6 +495,7 @@ main.addEventListener('click', (e) => {
   else if (act === 'add-fuel') fuelForm();
   else if (act === 'export') doExport();
   else if (act === 'import') $('#file').click();
+  else if (act === 'paste') pasteForm();
 });
 
 $('#file').addEventListener('change', (e) => {

@@ -20,7 +20,10 @@ export function toNum(v) {
   v = cellVal(v);
   if (v == null || v === '') return null;
   if (typeof v === 'number') return isFinite(v) ? v : null;
-  const n = parseFloat(String(v).replace(/\s/g, '').replace(',', '.'));
+  // прибираємо пробіли, «Kč» тощо; кома = десяткова крапка
+  const t = String(v).replace(/[^\d,.\-]/g, '').replace(',', '.');
+  if (t === '' || t === '-' || t === '.') return null;
+  const n = parseFloat(t);
   return isNaN(n) ? null : n;
 }
 
@@ -33,10 +36,17 @@ export function toISODate(v) {
   }
   if (typeof v === 'string') {
     const s = v.trim();
-    let m = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
-    if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    const p2 = (x) => x.padStart(2, '0');
+    const yy = (y) => (y.length === 2 ? '20' + y : y);
+    // 24.09.2026, 24.9.26
+    let m = s.match(/^(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{2}|\d{4})$/);
+    if (m) return `${yy(m[3])}-${p2(m[2])}-${p2(m[1])}`;
+    // 2026-09-24
     m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
     if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+    // 9/24/2026 (американський формат Excel)
+    m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/);
+    if (m) return `${yy(m[3])}-${p2(m[1])}-${p2(m[2])}`;
   }
   return null;
 }
@@ -77,6 +87,24 @@ export function parseWorkbook(wb) {
     });
   }
   return { days, fuels, hasFuelSheet: !!fs };
+}
+
+// Текст, скопійований з Excel (виділив клітинки → «Копіювати»): рядки, колонки через Tab.
+// Колонки як у файлі: ДАТА | КМ | ГРОШІ | РАЗХОД. Заголовок і зайві рядки пропускаються.
+export function parsePasted(text) {
+  const days = [];
+  for (const line of String(text || '').split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const cells = line.includes('\t') ? line.split('\t') : line.split(/;|\s{2,}/);
+    const date = toISODate(cells[0]);
+    if (!date) continue;
+    const km = toNum(cells[1]);
+    const money = toNum(cells[2]);
+    const cons = toNum(cells[3]);
+    if (km == null && money == null) continue;
+    days.push({ date, km: km || 0, money: money || 0, cons: cons || null });
+  }
+  return days.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 }
 
 function asDate(iso) {
