@@ -2,6 +2,8 @@
 // Лист 1 = як у твоєму файлі: ДАТА | КМ | ГРОШІ | РАЗХОД, справа підсумки (F–H).
 // Лист «Заправки» і лист «Тижні» додаються при експорті.
 
+import { odometer } from './calc.js';
+
 export const FUEL_SHEET = 'Заправки';
 export const WEEK_SHEET = 'Тижні';
 
@@ -144,7 +146,8 @@ export function buildWorkbook(ExcelJS, state, a) {
   // --- Лист «Заправки» ---
   const fs = wb.addWorksheet(FUEL_SHEET);
   header(fs, ['ДАТА', 'ЛІТРИ', 'ЦІНА ЗА Л', 'СУМА', 'ДЕ', 'КМ ВІД МИНУЛОЇ', 'РОЗХІД (АВТО)',
-    'РОЗХІД (МІЙ РОЗРАХУНОК)', 'РОБОЧІ КМ', 'ОСОБИСТІ КМ', 'БЕНЗИН НА РОБОТУ', 'БЕНЗИН ОСОБИСТО']);
+    'РОЗХІД (МІЙ РОЗРАХУНОК)', 'РОБОЧІ КМ', 'ОСОБИСТІ КМ', 'БЕНЗИН НА РОБОТУ', 'БЕНЗИН ОСОБИСТО', 'ОДОМЕТР']);
+  const odo = odometer(state.odo, state.fuels);
   a.intervals.forEach((it, i) => {
     const f = it.fuel;
     const r = fs.getRow(i + 2);
@@ -161,6 +164,7 @@ export function buildWorkbook(ExcelJS, state, a) {
     r.getCell(10).value = it.personalKm;
     r.getCell(11).value = it.workCost != null ? Math.round(it.workCost) : null;
     r.getCell(12).value = it.personalCost != null ? Math.round(it.personalCost) : null;
+    r.getCell(13).value = odo && odo.at[f.id] != null ? odo.at[f.id] : null;
   });
   fs.getColumn(1).width = 12;
   fs.getColumn(5).width = 24;

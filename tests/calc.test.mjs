@@ -96,6 +96,22 @@ test('перша заправка охоплює лише стільки дні�
   assert.equal(r['2026-10-20'].fuelEstimated, true);
 });
 
+test('одометр додає пробіг заправок після вписаного значення', () => {
+  const odo = { start: 200000, date: '2026-11-26', setAt: 1000 };
+  const fuels = [
+    { id: 'old', date: '2026-11-20', kmSince: 500 },          // до вписування — не рахується
+    { id: 'same-old', date: '2026-11-26', kmSince: 300 },     // того ж дня, але раніше
+    { id: 'a', date: '2026-11-26', kmSince: 100, ts: 2000 },  // того ж дня, пізніше
+    { id: 'c', date: '2026-12-10', kmSince: 450 },
+    { id: 'b', date: '2026-12-01', kmSince: 520 },
+  ];
+  const o = C.odometer(odo, fuels);
+  assert.equal(o.current, 201070);
+  assert.deepEqual(o.at, { a: 200100, b: 200620, c: 201070 });
+  assert.equal(C.odometer(null, fuels), null);
+  assert.equal(C.odometer(odo, []).current, 200000);
+});
+
 test('порожні дані не ламають розрахунок', () => {
   const a = C.analyze({ days: [], fuels: [] }, '2026-11-26');
   assert.equal(a.total.gross, 0);

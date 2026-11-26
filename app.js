@@ -12,9 +12,9 @@ const sheet = $('#sheet');
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && Array.isArray(s.days)) return { days: s.days, fuels: s.fuels || [] };
+    if (s && Array.isArray(s.days)) return { days: s.days, fuels: s.fuels || [], odo: s.odo || null };
   } catch { /* пошкоджені дані — почнемо з нуля */ }
-  return { days: [], fuels: [] };
+  return { days: [], fuels: [], odo: null };
 }
 let state = load();
 function save() {
@@ -164,7 +164,15 @@ const VIEWS = {
 
   fuels(a) {
     const f = a.total.fuel;
+    const odo = C.odometer(state.odo, state.fuels);
     let html = `<div class="actions" style="grid-template-columns:1fr"><button class="btn primary big" data-act="add-fuel">⛽ Заправка</button></div>`;
+    html += odo
+      ? `<section class="card"><h2>Одометр <button class="btn small" style="padding:6px 12px" data-act="odo">Змінити</button></h2>
+          <div class="big">${km(odo.current)}</div>
+          <div class="big-label" style="margin-bottom:0">вписав ${km(odo.start)} (${dmy(odo.date, true)}), далі додається пробіг кожної заправки</div></section>`
+      : `<section class="card"><h2>Одометр</h2>
+          <p class="muted small" style="margin:0 0 10px">Впиши, скільки зараз на одометрі — після кожної заправки додаватиму пробіг автоматично.</p>
+          <button class="btn wide" data-act="odo">Вписати одометр</button></section>`;
     if (!a.intervals.length) return html + `<section class="card empty"><p class="muted">Заправок ще немає.<br>Після заправки впиши: скільки заплатив, літри, де, а також пробіг і розхід з бортового компʼютера від минулої заправки.</p></section>`;
     html += `<section class="card"><h2>Підсумок</h2><div class="rows">
       <div class="row"><span>Витрачено на бензин</span><span>${kc(f.spent)}</span></div>
@@ -185,6 +193,7 @@ const VIEWS = {
         <span class="t">${dmy(x.date, true)}${x.place ? ' · ' + esc(x.place) : ''}</span><span class="r">${kc(x.total)}</span>
         <span class="s">${x.liters ? nf2.format(x.liters) + ' л' : '—'}${price ? ' · ' + nf2.format(price) + ' Kč/л' : ''}${x.kmSince ? ' · ' + km(x.kmSince) : ''}</span>
         <span class="s r">авто ${l100(x.cons)} · мій ${l100(it.myCons)}</span>
+        ${odo && odo.at[x.id] != null ? `<span class="s" style="grid-column:1/-1">одометр після заправки: ${km(odo.at[x.id])}</span>` : ''}
         <span class="s" style="grid-column:1/-1">${split}</span>${warn}
       </button>`;
     }
@@ -208,6 +217,7 @@ const VIEWS = {
       <section class="card">
         <h2>Бензин і машина</h2>
         <div class="rows">
+          <div class="row"><span>Одометр</span><span>${(() => { const o = C.odometer(state.odo, state.fuels); return o ? km(o.current) : '<button class="btn small" style="padding:4px 10px" data-act="odo">вписати</button>'; })()}</span></div>
           <div class="row"><span>Заправок</span><span>${f.count}</span></div>
           <div class="row"><span>Витрачено на бензин</span><span>${kc(f.spent)}</span></div>
           <div class="row"><span>з них особисто</span><span>${kc(f.personalCost)}</span></div>
@@ -356,7 +366,8 @@ function fuelForm(fuel) {
     err = bad('cons', cons != null && (isNaN(cons) || cons < 0 || cons > 40)) || err;
     if (err) return toast('Перевір червоні поля');
     const rec = { id: fuel ? fuel.id : uid(), date, total, liters: liters || 0, pricePerL: price || 0,
-      place: String(fd.get('place') || '').trim(), kmSince: kmSince || 0, cons: cons || null };
+      place: String(fd.get('place') || '').trim(), kmSince: kmSince || 0, cons: cons || null,
+      ts: fuel ? fuel.ts || 0 : Date.now() };
     if (fuel) state.fuels = state.fuels.map((x) => (x.id === fuel.id ? rec : x));
     else state.fuels.push(rec);
     save(); closeSheet(); render();
@@ -374,6 +385,13 @@ function fuelForm(fuel) {
       parts.push(s);
     }
     if (t > 0 && l > 0) parts.push(`Виходить ${nf2.format(t / l)} Kč/л`);
+    // Одометр після цієї заправки
+    if (state.odo) {
+      const date = sheet.querySelector('[name=date]')?.value || C.todayISO();
+      const tmp = { id: '_tmp', date, kmSince: k > 0 ? k : 0, ts: fuel ? fuel.ts || 0 : Date.now() };
+      const o = C.odometer(state.odo, [...state.fuels.filter((x) => !fuel || x.id !== fuel.id), tmp]);
+      if (o && o.at._tmp != null) parts.push(`Одометр після заправки: <b>${km(o.at._tmp)}</b>`);
+    }
     sheet.querySelector('#calc').innerHTML = parts.join('<br>');
   });
   const del = sheet.querySelector('[data-del]');
@@ -382,6 +400,23 @@ function fuelForm(fuel) {
     state.fuels = state.fuels.filter((x) => x.id !== fuel.id);
     save(); closeSheet(); render(); toast('Видалено');
   };
+}
+
+// Одометр: вписуєш поточне значення, далі заправки додають свій пробіг.
+function odoForm() {
+  const cur = C.odometer(state.odo, state.fuels);
+  openSheet(`
+    <h3>Одометр<button type="button" class="x" data-close aria-label="Закрити">×</button></h3>
+    <p class="muted small" style="margin:0 0 10px">Скільки зараз показує одометр машини. Після кожної заправки я додаю «проїхав від минулої заправки».</p>
+    ${field('odo', 'Зараз на одометрі, км', cur ? String(Math.round(cur.current)) : '', { mode: 'numeric', ph: 'напр. 200000' })}
+    <div class="sheet-actions one"><button type="submit" class="btn primary">Зберегти</button></div>`,
+  (fd) => {
+    const v = parseNum(fd.get('odo'));
+    if (bad('odo', v == null || isNaN(v) || v < 0)) return toast('Впиши число');
+    state.odo = { start: v, date: C.todayISO(), setAt: Date.now() };
+    save(); closeSheet(); render();
+    toast(`Одометр: ${km(v)}`);
+  });
 }
 
 // Імпорт без файлу: у Excel на телефоні виділяєш клітинки, «Копіювати», тут — «Вставити».
@@ -498,6 +533,7 @@ main.addEventListener('click', (e) => {
   else if (act === 'export') doExport();
   else if (act === 'import') $('#file').click();
   else if (act === 'paste') pasteForm();
+  else if (act === 'odo') odoForm();
 });
 
 $('#file').addEventListener('change', (e) => {

@@ -105,6 +105,23 @@ function lastPricePerL(fuels) {
   return 0;
 }
 
+// ---------- одометр ----------
+// odo = { start, date, setAt }: показання, які ти вписав, і коли.
+// Кожна наступна заправка додає свій пробіг «від минулої заправки».
+export function odometer(odo, fuels) {
+  if (!odo || !(odo.start >= 0)) return null;
+  const after = (f) => f.date > odo.date || (f.date === odo.date && (f.ts || 0) > (odo.setAt || 0));
+  const list = (fuels || []).filter((f) => f && f.date && after(f)).sort((a, b) =>
+    (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.ts || 0) - (b.ts || 0)));
+  let current = odo.start;
+  const at = {};
+  for (const f of list) {
+    current += num(f.kmSince);
+    at[f.id] = current;
+  }
+  return { start: odo.start, date: odo.date, current, at };
+}
+
 function emptyAgg(key) {
   return { key, gross: 0, fee: 0, afterFee: 0, fuelWork: 0, net: 0, km: 0, count: 0,
     estimated: false, noFuel: false, consSum: 0, consKm: 0 };
