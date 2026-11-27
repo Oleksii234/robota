@@ -2,3 +2,6 @@
 node_modules/
 *.xlsx
 seed*.json
+.env
+.env.*
+__pycache__/

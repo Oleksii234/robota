@@ -1,39 +1,54 @@
-# Робота — учёт доставки (PWA для iPhone)
+# Robota — delivery earnings tracker (PWA)
 
-Приложение для курьера: километры, заработок, расход бензина, заправки и процент флотилии.
-Интерфейс на украинском, суммы в кронах (Kč). Данные хранятся только на телефоне.
+A phone app for a delivery driver: working kilometres, earnings, fuel costs and the fleet's weekly cut —
+so you see what you **actually** earned. Installs on an iPhone from Safari, works offline, no server, no account.
 
-**Адрес:** https://oleksii234.github.io/robota/
+**Live app:** https://oleksii234.github.io/robota/
 
-## Установка на iPhone
+> The interface is in Ukrainian, amounts are in Czech crowns (Kč). Installation guide for the user:
+> [README.uk.md](README.uk.md).
 
-1. Открой адрес выше **в Safari** (именно в Safari, не в Chrome).
-2. Нажми кнопку «Поделиться» (квадрат со стрелкой) → **«На экран Домой»** → «Добавить».
-3. Запускай приложение с иконки. Работает и без интернета.
-4. Первый запуск: вкладка «Усе» (или кнопка на главной) → **«Імпорт з Excel»** → выбери `РОБОТА.xlsx` из OneDrive.
-   Импорт делай уже из приложения с иконки: у него своё хранилище, отдельное от Safari.
+| Week and month summary | Working days | Refuelling |
+|---|---|---|
+| <img src="docs/home.png" width="260" alt="Home screen: earnings, fleet fee, fuel and net income for the week"> | <img src="docs/days.png" width="260" alt="List of working days grouped by week"> | <img src="docs/fuels.png" width="260" alt="Refuelling history with odometer and consumption"> |
 
-## Что считает
+<sub>Demo data.</sub>
 
-- **Процент флотилии:** берётся со всей суммы недели (пн 0:00 – вс 23:59):
-  до 9 999 Kč — 8 %, 10 000–14 999 Kč — 7 %, от 15 000 Kč — 6 %.
-- **Бензин на работу:** сумма заправки делится на км с бортового компьютера, получается цена 1 км.
-  Работе достаётся только доля рабочих км, остальное считается личным.
-  Для дней после последней заправки сумма оценочная (≈).
-- **Мой расход:** литры ÷ км от прошлой заправки × 100. Точно, если заправляешься до полного бака.
-  Показывается рядом с расходом машины.
-- **Чистыми:** заработок − флотилия − бензин на работу.
+## Features
 
-## Excel
+- **Fleet fee** calculated from the whole week (Mon–Sun): 8 % up to 9,999 Kč, 7 % for 10,000–14,999 Kč,
+  6 % from 15,000 Kč. The app shows how much is missing to reach the next tier.
+- **Work vs. private fuel:** each refuelling is split by the share of working kilometres; days after the last
+  refuelling are estimated and marked with ≈.
+- **Fuel consumption** calculated from litres and distance, shown next to the car's on-board computer value.
+- **Odometer:** enter it once, every refuelling adds the distance.
+- **Excel import and export** in the format of the spreadsheet used before the app, plus import by pasting
+  copied cells.
+- **Private by design:** data stays in the browser's `localStorage` on the phone.
 
-«Експорт у Excel» создаёт `РОБОТА.xlsx` в формате твоего файла:
-- **Лист1:** ДАТА, КМ, ГРОШІ, РАЗХОД и формулы F–H;
-- **Заправки** и **Тижні:** новые листы.
+## Tech stack
 
-Сохрани файл в OneDrive вместо старого. Делай экспорт раз в неделю, это заодно резервная копия.
+- Vanilla JavaScript (ES modules), HTML, CSS — no framework, no build step
+- Progressive Web App: web manifest + service worker (offline)
+- [ExcelJS](https://github.com/exceljs/exceljs) (bundled in `vendor/`, MIT) for `.xlsx` files
+- Node.js built-in test runner
+- GitHub Pages hosting
 
-## Для разработки
+## Run locally
 
-- **Тесты:** `node --test tests/calc.test.mjs tests/excel.test.mjs`. Для теста Excel нужен `EXCELJS_DIR` с установленным `exceljs`.
-- **Иконки:** `python tools/make_icons.py`.
-- **После изменения файлов** увеличь `CACHE` в `sw.js`, чтобы телефон подтянул новую версию.
+```bash
+python -m http.server 8765
+```
+
+Then open http://localhost:8765.
+
+## Tests
+
+```bash
+node --test tests/calc.test.mjs tests/paste.test.mjs
+```
+
+`tests/excel.test.mjs` additionally needs ExcelJS: install `exceljs` into any folder and set `EXCELJS_DIR` to it.
+
+After changing app files, bump `CACHE` in `sw.js` so installed phones pick up the new version.
+Icons are generated with `python tools/make_icons.py`.
