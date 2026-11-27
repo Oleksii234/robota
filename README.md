@@ -1,18 +1,28 @@
-# Robota — delivery earnings tracker (PWA)
+# Robota — earnings and fuel tracker for couriers (PWA)
 
-A phone app for a delivery driver: working kilometres, earnings, fuel costs and the fleet's weekly cut —
-so you see what you **actually** earned. Installs on an iPhone from Safari, works offline, no server, no account.
+**Made for couriers and delivery drivers** who use their own car: working kilometres, earnings, refuelling and
+the fleet's weekly cut — so you see what you **actually** earned. Installs on an iPhone from Safari, works offline, no server, no account.
 
 **Live app:** https://oleksii234.github.io/robota/
 
 > The interface is in Ukrainian, amounts are in Czech crowns (Kč). Installation guide for the user:
-> [README.uk.md](README.uk.md).
+> [README.ru.md](README.ru.md) (in Russian).
 
 | Week and month summary | Working days | Refuelling |
 |---|---|---|
 | <img src="docs/home.png" width="260" alt="Home screen: earnings, fleet fee, fuel and net income for the week"> | <img src="docs/days.png" width="260" alt="List of working days grouped by week"> | <img src="docs/fuels.png" width="260" alt="Refuelling history with odometer and consumption"> |
 
 <sub>Demo data.</sub>
+
+## Why it is handy for couriers
+
+- **Fast to fill in** after a shift: date, kilometres, money — big buttons, made for one thumb.
+- **Refuelling in the same app:** the fuel burnt for work is separated from private driving automatically.
+- **Real income at a glance:** earnings minus fleet fee minus work fuel, per week and per month.
+- **Works without signal** and needs no registration; it opens from the home screen like a normal app.
+- **Free**, and your numbers stay on your phone.
+
+> The fleet fee tiers (8 / 7 / 6 %) match one particular fleet. If yours differs, change them in `calc.js`.
 
 ## Features
 
