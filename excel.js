@@ -85,6 +85,7 @@ export function parseWorkbook(wb) {
         place: place == null ? '' : String(place),
         kmSince: toNum(row.getCell(6).value) || 0,
         cons: toNum(row.getCell(7).value) || null,
+        odoReading: toNum(row.getCell(14).value) || null,
       });
     });
   }
@@ -146,7 +147,7 @@ export function buildWorkbook(ExcelJS, state, a) {
   // --- Лист «Заправки» ---
   const fs = wb.addWorksheet(FUEL_SHEET);
   header(fs, ['ДАТА', 'ЛІТРИ', 'ЦІНА ЗА Л', 'СУМА', 'ДЕ', 'КМ ВІД МИНУЛОЇ', 'РОЗХІД (АВТО)',
-    'РОЗХІД (МІЙ РОЗРАХУНОК)', 'РОБОЧІ КМ', 'ОСОБИСТІ КМ', 'БЕНЗИН НА РОБОТУ', 'БЕНЗИН ОСОБИСТО', 'ОДОМЕТР']);
+    'РОЗХІД (МІЙ РОЗРАХУНОК)', 'РОБОЧІ КМ', 'ОСОБИСТІ КМ', 'БЕНЗИН НА РОБОТУ', 'БЕНЗИН ОСОБИСТО', 'ОДОМЕТР', 'ОДОМЕТР (ПРИЛАДКА)', 'ЦІНА ДЛЯ РОЗРАХУНКУ']);
   const odo = odometer(state.odo, state.fuels);
   a.intervals.forEach((it, i) => {
     const f = it.fuel;
@@ -165,6 +166,8 @@ export function buildWorkbook(ExcelJS, state, a) {
     r.getCell(11).value = it.workCost != null ? Math.round(it.workCost) : null;
     r.getCell(12).value = it.personalCost != null ? Math.round(it.personalCost) : null;
     r.getCell(13).value = odo && odo.at[f.id] != null ? odo.at[f.id] : null;
+    r.getCell(14).value = f.odoReading || null;
+    r.getCell(15).value = it.avgPrice != null ? Math.round(it.avgPrice * 100) / 100 : null;
   });
   fs.getColumn(1).width = 12;
   fs.getColumn(5).width = 24;

@@ -52,8 +52,17 @@ const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
 const num = (v) => (typeof v === 'number' && isFinite(v) ? v : 0);
 
 // ---------- бензин ----------
+// Ціна літра заправки: вписана, або сума ÷ літри.
+export function priceOf(f) {
+  if (f.pricePerL > 0) return f.pricePerL;
+  if (f.total > 0 && f.liters > 0) return f.total / f.liters;
+  return null;
+}
+
 // Кожна заправка закриває інтервал (попередня заправка, ця заправка].
-// Її сума / км з бортового компʼютера = ціна 1 км у цьому інтервалі.
+// У цьому інтервалі їдеш на бензині з попередньої заправки, а ця його доливає,
+// тому ціна літра = середнє двох заправок (попередньої і цієї).
+// Бензин інтервалу = літри цієї заправки × середня ціна; ÷ км = ціна 1 км.
 // Літри / км × 100 = мій розрахунок розходу (якщо заправляєшся до повного).
 export function fuelIntervals(fuels, days) {
   const s = [...fuels].sort(byDate);
@@ -70,9 +79,17 @@ export function fuelIntervals(fuels, days) {
         if (sum > f.kmSince) { from = d[j].date; break; }
       }
     }
-    const costPerKm = f.kmSince > 0 && f.total > 0 ? f.total / f.kmSince : null;
+    const price = priceOf(f);
+    const prevPrice = i ? priceOf(s[i - 1]) : null;
+    const avgPrice = price != null && prevPrice != null ? (price + prevPrice) / 2 : (price ?? prevPrice);
+    let costPerKm = null;
+    if (f.kmSince > 0 && f.liters > 0 && avgPrice) costPerKm = (f.liters * avgPrice) / f.kmSince;
+    else if (f.kmSince > 0 && f.total > 0) costPerKm = f.total / f.kmSince;
     const myCons = f.kmSince > 0 && f.liters > 0 ? (f.liters / f.kmSince) * 100 : null;
-    return { fuel: f, from, to: f.date, costPerKm, myCons, workKm: 0 };
+    // Після цієї заправки їдеш на її бензині: оцінка ціни 1 км = розхід × її ціна.
+    const nextCpk = myCons != null && price ? (myCons / 100) * price : costPerKm;
+    return { fuel: f, from, to: f.date, price, prevPrice, avgPrice, costPerKm,
+      cost: costPerKm != null ? costPerKm * f.kmSince : null, nextCpk, myCons, workKm: 0 };
   });
 }
 
@@ -89,7 +106,7 @@ export function costPerKmFor(day, intervals, lastPrice) {
     const after = intervals.length && day.date > intervals[intervals.length - 1].to;
     if (after) {
       for (let i = intervals.length - 1; i >= 0; i--)
-        if (intervals[i].costPerKm != null) return { cpk: intervals[i].costPerKm, estimated: true };
+        if (intervals[i].nextCpk != null) return { cpk: intervals[i].nextCpk, estimated: true };
     }
   }
   if (day.cons > 0 && lastPrice > 0) return { cpk: (day.cons / 100) * lastPrice, estimated: true };
@@ -108,18 +125,36 @@ function lastPricePerL(fuels) {
 // ---------- одометр ----------
 // odo = { start, date, setAt }: показання, які ти вписав, і коли.
 // Кожна наступна заправка додає свій пробіг «від минулої заправки».
+// Якщо при заправці вписано одометр з приладки (odoReading) — беремо саме його.
 export function odometer(odo, fuels) {
-  if (!odo || !(odo.start >= 0)) return null;
-  const after = (f) => f.date > odo.date || (f.date === odo.date && (f.ts || 0) > (odo.setAt || 0));
-  const list = (fuels || []).filter((f) => f && f.date && after(f)).sort((a, b) =>
+  const all = (fuels || []).filter((f) => f && f.date).sort((a, b) =>
     (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.ts || 0) - (b.ts || 0)));
-  let current = odo.start;
+  const hasOdo = odo && odo.start >= 0;
+  let list;
+  let current;
+  let start;
+  let date;
+  if (hasOdo) {
+    const after = (f) => f.date > odo.date || (f.date === odo.date && (f.ts || 0) > (odo.setAt || 0));
+    list = all.filter(after);
+    current = start = odo.start;
+    date = odo.date;
+  } else {
+    // Одометр не вписаний окремо — починаємо з першої заправки з показанням приладки.
+    const i = all.findIndex((f) => f.odoReading > 0);
+    if (i < 0) return null;
+    list = all.slice(i);
+    current = start = all[i].odoReading;
+    date = all[i].date;
+  }
   const at = {};
+  const prev = {};
   for (const f of list) {
-    current += num(f.kmSince);
+    prev[f.id] = current;
+    current = f.odoReading > 0 ? f.odoReading : current + num(f.kmSince);
     at[f.id] = current;
   }
-  return { start: odo.start, date: odo.date, current, at };
+  return { start, date, current, at, prev };
 }
 
 function emptyAgg(key) {
@@ -178,8 +213,9 @@ export function analyze(state, today = todayISO()) {
     const km = it.fuel.kmSince;
     it.personalKm = km > 0 ? Math.max(0, km - it.workKm) : null;
     it.share = km > 0 ? Math.min(1, it.workKm / km) : null;
-    it.workCost = it.share != null ? it.fuel.total * it.share : null;
-    it.personalCost = it.share != null ? it.fuel.total - it.workCost : null;
+    const cost = it.cost != null ? it.cost : it.fuel.total;
+    it.workCost = it.share != null ? cost * it.share : null;
+    it.personalCost = it.share != null ? cost - it.workCost : null;
   }
 
   const weeks = new Map();

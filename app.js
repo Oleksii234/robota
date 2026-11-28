@@ -169,7 +169,7 @@ const VIEWS = {
     html += odo
       ? `<section class="card"><h2>Одометр <button class="btn small" style="padding:6px 12px" data-act="odo">Змінити</button></h2>
           <div class="big">${km(odo.current)}</div>
-          <div class="big-label" style="margin-bottom:0">вписав ${km(odo.start)} (${dmy(odo.date, true)}), далі додається пробіг кожної заправки</div></section>`
+          <div class="big-label" style="margin-bottom:0">від ${km(odo.start)} (${dmy(odo.date, true)}): додаю пробіг кожної заправки, а якщо вписав одометр з приладки — беру його</div></section>`
       : `<section class="card"><h2>Одометр</h2>
           <p class="muted small" style="margin:0 0 10px">Впиши, скільки зараз на одометрі — після кожної заправки додаватиму пробіг автоматично.</p>
           <button class="btn wide" data-act="odo">Вписати одометр</button></section>`;
@@ -193,7 +193,8 @@ const VIEWS = {
         <span class="t">${dmy(x.date, true)}${x.place ? ' · ' + esc(x.place) : ''}</span><span class="r">${kc(x.total)}</span>
         <span class="s">${x.liters ? nf2.format(x.liters) + ' л' : '—'}${price ? ' · ' + nf2.format(price) + ' Kč/л' : ''}${x.kmSince ? ' · ' + km(x.kmSince) : ''}</span>
         <span class="s r">авто ${l100(x.cons)} · мій ${l100(it.myCons)}</span>
-        ${odo && odo.at[x.id] != null ? `<span class="s" style="grid-column:1/-1">одометр після заправки: ${km(odo.at[x.id])}</span>` : ''}
+        ${odo && odo.at[x.id] != null ? `<span class="s" style="grid-column:1/-1">одометр ${x.odoReading ? '(приладка)' : '(розрахунок)'}: ${km(odo.at[x.id])}</span>` : ''}
+        ${it.prevPrice != null && it.price != null ? `<span class="s" style="grid-column:1/-1">ціна для розрахунку: (${nf2.format(it.prevPrice)} + ${nf2.format(it.price)}) / 2 = <b>${nf2.format(it.avgPrice)} Kč/л</b>${it.cost != null ? ' → бензин ' + kc(it.cost) : ''}</span>` : ''}
         <span class="s" style="grid-column:1/-1">${split}</span>${warn}
       </button>`;
     }
@@ -346,6 +347,7 @@ function fuelForm(fuel) {
       ${field('kmSince', 'Проїхав, км', showNum(f.kmSince), { mode: 'decimal', ph: '0' })}
       ${field('cons', 'Розхід, л/100', showNum(f.cons), { mode: 'decimal', ph: 'напр. 8,4' })}
     </div>
+    ${field('odoReading', 'Одометр на приладці зараз, км', showNum(f.odoReading), { mode: 'numeric', ph: 'необовʼязково' })}
     <div class="calc" id="calc"></div>
     <div class="sheet-actions${fuel ? '' : ' one'}">
       ${fuel ? '<button type="button" class="btn danger" data-del>Видалити</button>' : ''}
@@ -356,18 +358,25 @@ function fuelForm(fuel) {
     const total = parseNum(fd.get('total'));
     const liters = parseNum(fd.get('liters'));
     const price = parseNum(fd.get('pricePerL'));
-    const kmSince = parseNum(fd.get('kmSince'));
+    let kmSince = parseNum(fd.get('kmSince'));
     const cons = parseNum(fd.get('cons'));
+    const reading = parseNum(fd.get('odoReading'));
     let err = bad('date', !date);
     err = bad('total', total == null || isNaN(total) || total <= 0) || err;
     err = bad('liters', liters != null && (isNaN(liters) || liters < 0)) || err;
     err = bad('pricePerL', price != null && (isNaN(price) || price < 0)) || err;
     err = bad('kmSince', kmSince != null && (isNaN(kmSince) || kmSince < 0)) || err;
     err = bad('cons', cons != null && (isNaN(cons) || cons < 0 || cons > 40)) || err;
+    err = bad('odoReading', reading != null && (isNaN(reading) || reading < 0)) || err;
     if (err) return toast('Перевір червоні поля');
+    // Пробіг не вписаний, але є одометр — рахуємо різницю з минулою заправкою
+    if (kmSince == null && reading > 0) {
+      const p = prevOdo(date, fuel);
+      if (p != null && reading > p) kmSince = reading - p;
+    }
     const rec = { id: fuel ? fuel.id : uid(), date, total, liters: liters || 0, pricePerL: price || 0,
       place: String(fd.get('place') || '').trim(), kmSince: kmSince || 0, cons: cons || null,
-      ts: fuel ? fuel.ts || 0 : Date.now() };
+      odoReading: reading > 0 ? reading : null, ts: fuel ? fuel.ts || 0 : Date.now() };
     if (fuel) state.fuels = state.fuels.map((x) => (x.id === fuel.id ? rec : x));
     else state.fuels.push(rec);
     save(); closeSheet(); render();
@@ -385,12 +394,17 @@ function fuelForm(fuel) {
       parts.push(s);
     }
     if (t > 0 && l > 0) parts.push(`Виходить ${nf2.format(t / l)} Kč/л`);
-    // Одометр після цієї заправки
-    if (state.odo) {
-      const date = sheet.querySelector('[name=date]')?.value || C.todayISO();
-      const tmp = { id: '_tmp', date, kmSince: k > 0 ? k : 0, ts: fuel ? fuel.ts || 0 : Date.now() };
-      const o = C.odometer(state.odo, [...state.fuels.filter((x) => !fuel || x.id !== fuel.id), tmp]);
-      if (o && o.at._tmp != null) parts.push(`Одометр після заправки: <b>${km(o.at._tmp)}</b>`);
+    // Одометр: з приладки, або розрахунок «минулий + проїхав»
+    const date = sheet.querySelector('[name=date]')?.value || C.todayISO();
+    const r = g('odoReading');
+    const p = prevOdo(date, fuel);
+    if (r > 0 && p != null) {
+      let s = `За одометром від минулої заправки: <b>${km(r - p)}</b>`;
+      if (k > 0 && Math.abs(r - p - k) >= 1) s += ` (компʼютер ${km(k)}, різниця ${km(r - p - k)})`;
+      else if (!(k > 0) && r > p) s += ' — впишу як пробіг';
+      parts.push(s);
+    } else if (!(r > 0) && p != null) {
+      parts.push(`Одометр після заправки (розрахунок): <b>${km(p + (k > 0 ? k : 0))}</b>`);
     }
     sheet.querySelector('#calc').innerHTML = parts.join('<br>');
   });
@@ -400,6 +414,13 @@ function fuelForm(fuel) {
     state.fuels = state.fuels.filter((x) => x.id !== fuel.id);
     save(); closeSheet(); render(); toast('Видалено');
   };
+}
+
+// Одометр перед заправкою з датою date (без самої редагованої заправки).
+function prevOdo(date, fuel) {
+  const tmp = { id: '_tmp', date, kmSince: 0, ts: fuel ? fuel.ts || 0 : Date.now() };
+  const o = C.odometer(state.odo, [...state.fuels.filter((x) => !fuel || x.id !== fuel.id), tmp]);
+  return o && o.prev._tmp != null ? o.prev._tmp : null;
 }
 
 // Одометр: вписуєш поточне значення, далі заправки додають свій пробіг.

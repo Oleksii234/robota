@@ -112,6 +112,51 @@ test('одометр додає пробіг заправок після впи�
   assert.equal(C.odometer(odo, []).current, 200000);
 });
 
+test('ціна бензину — середнє двох заправок', () => {
+  const a = C.analyze({
+    days: [
+      { date: '2026-11-05', km: 100, money: 1000, cons: 8 },
+      { date: '2026-11-12', km: 50, money: 500, cons: 8 },
+    ],
+    fuels: [
+      { date: '2026-11-01', liters: 40, pricePerL: 36, total: 1440, kmSince: 500, cons: 8 },
+      // ціна не вписана — рахується з суми: 1520 / 40 = 38
+      { date: '2026-11-10', liters: 40, pricePerL: 0, total: 1520, kmSince: 500, cons: 8 },
+    ],
+  }, '2026-11-12');
+  const b = a.intervals[1];
+  near(b.prevPrice, 36);
+  near(b.price, 38);
+  near(b.avgPrice, 37);
+  near(b.costPerKm, (40 * 37) / 500); // 2,96 Kč/км
+  near(b.cost, 1480);
+  const r = Object.fromEntries(a.rows.map((x) => [x.date, x]));
+  near(r['2026-11-05'].fuelCost, 100 * 2.96);
+  // після останньої заправки їдеш на її бензині: 8 л/100 × 38 Kč
+  near(r['2026-11-12'].fuelCost, 50 * 0.08 * 38);
+  assert.equal(r['2026-11-12'].fuelEstimated, true);
+  // особисте = вартість інтервалу − робоча частина
+  near(b.workCost + b.personalCost, 1480);
+});
+
+test('одометр з приладки перекриває розрахунок', () => {
+  const odo = { start: 200000, date: '2026-11-01', setAt: 0 };
+  const fuels = [
+    { id: 'a', date: '2026-11-05', kmSince: 500 },
+    { id: 'b', date: '2026-11-10', kmSince: 480, odoReading: 200990 },
+    { id: 'c', date: '2026-11-15', kmSince: 300 },
+  ];
+  const o = C.odometer(odo, fuels);
+  assert.deepEqual(o.at, { a: 200500, b: 200990, c: 201290 });
+  assert.equal(o.prev.b, 200500);
+  assert.equal(o.current, 201290);
+  // без вписаного одометра — старт з першого показання приладки
+  const o2 = C.odometer(null, fuels);
+  assert.equal(o2.start, 200990);
+  assert.deepEqual(o2.at, { b: 200990, c: 201290 });
+  assert.equal(C.odometer(null, [{ id: 'x', date: '2026-11-01', kmSince: 5 }]), null);
+});
+
 test('порожні дані не ламають розрахунок', () => {
   const a = C.analyze({ days: [], fuels: [] }, '2026-11-26');
   assert.equal(a.total.gross, 0);

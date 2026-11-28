@@ -16,7 +16,7 @@ test('експорт і повторний імпорт дають ті самі
       { date: '2026-11-23', km: 100, money: 1500, cons: 8.5 },
       { date: '2026-11-24', km: 110, money: 1150, cons: 8.5 },
     ],
-    fuels: [{ date: '2026-11-24', liters: 40, pricePerL: 36.9, total: 1476, kmSince: 480, cons: 8.4, place: 'Orlen Ostrava' }],
+    fuels: [{ date: '2026-11-24', liters: 40, pricePerL: 36.9, total: 1476, kmSince: 480, cons: 8.4, place: 'Orlen Ostrava', odoReading: 201234 }],
   };
   const wb = buildWorkbook(ExcelJS, state, analyze(state, '2026-11-26'));
   const buf = await wb.xlsx.writeBuffer();
