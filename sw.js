@@ -1,6 +1,6 @@
 // Service worker: додаток працює і без інтернету.
 // При кожній зміні файлів збільшуй версію, щоб телефон підтягнув нове.
-const CACHE = 'robota-v7';
+const CACHE = 'robota-v8';
 const FILES = [
   './', './index.html', './styles.css', './app.js', './calc.js', './excel.js',
   './manifest.webmanifest', './vendor/exceljs.min.js',

@@ -80,6 +80,12 @@ function fuelLine(agg) {
   return `<div class="row"><span>Бензин на роботу</span><span class="minus">${approx}−${kc(agg.fuelWork)}</span></div>`;
 }
 
+// Чиста сума тижня для списку: ≈ — є оцінка бензину; без заправок — тільки після %.
+function netText(w) {
+  if (w.noFuel && !w.fuelWork) return `${kc(w.afterFee)}<span class="muted small"> без бенз.</span>`;
+  return (w.estimated || w.noFuel ? '≈ ' : '') + kc(w.net);
+}
+
 function moneyRows(agg, rateLabel) {
   return `
     <div class="row"><span>Заробіток</span><span>${kc(agg.gross)}</span></div>
@@ -215,6 +221,17 @@ const VIEWS = {
           <div class="row"><span>Розхід (авто, по днях)</span><span>${l100(t.carCons)}</span></div>
         </div>
       </section>
+      ${a.weeks.length ? `<section class="card">
+        <h2>По тижнях <span class="muted">чистими</span></h2>
+        <div class="list">
+          ${a.weeks.map((w) => `
+            <button class="item" data-week="${esc(w.key)}">
+              <span class="t">${dmy(w.start)} – ${dmy(w.end, true)}</span><span class="r">${netText(w)} ›</span>
+              <span class="s">${w.count} дн. · ${km(w.km)} · ${w.rate} %</span><span class="s r">заробив ${kc(w.gross)}</span>
+            </button>`).join('')}
+        </div>
+        <p class="muted small" style="margin:8px 0 0">Чистими = заробіток − % флотилії − бензин на роботу. Натисни на тиждень, щоб побачити деталі.</p>
+      </section>` : ''}
       <section class="card">
         <h2>Бензин і машина</h2>
         <div class="rows">
@@ -424,6 +441,35 @@ function fuelForm(fuel) {
   };
 }
 
+// Деталі одного тижня: гроші, % флотилії, бензин і кожен робочий день.
+function weekSheet(key) {
+  const a = C.analyze(state, C.todayISO());
+  const w = a.weeks.find((x) => x.key === key);
+  if (!w) return;
+  const rows = a.rows.filter((r) => r.week === key);
+  const nt = C.nextTier(w.gross);
+  openSheet(`
+    <h3>${dmy(w.start)} – ${dmy(w.end, true)}<button type="button" class="x" data-close aria-label="Закрити">×</button></h3>
+    <div class="big">${netText(w)}</div>
+    <div class="big-label">чистими за тиждень</div>
+    <div class="rows">
+      ${moneyRows(w, `(${w.rate} %)`)}
+      <div class="row"><span>Проїхав по роботі</span><span>${km(w.km)} · ${w.count} дн.</span></div>
+      <div class="row"><span>Розхід (авто)</span><span>${l100(w.carCons)}</span></div>
+      ${w.count ? `<div class="row"><span>В середньому за день</span><span>${kc(w.gross / w.count)}</span></div>` : ''}
+    </div>
+    ${nt ? `<div class="hint">До ${nt.rate} % ${key === a.curWeek.key ? 'ще треба' : 'не вистачило'} ${kc(nt.need)}</div>` : ''}
+    <div class="list" style="margin-top:10px">
+      ${rows.map((r) => `
+        <div class="item" style="cursor:default">
+          <span class="t">${dow(r.date)}, ${dmy(r.date)}</span><span class="r">${kc(r.money)}</span>
+          <span class="s">${km(r.km)} · ${l100(r.cons)}</span>
+          <span class="s r">−${r.rate} % ${r.noFuel ? '' : `− бенз. ${r.fuelEstimated ? '≈' : ''}${kc(r.fuelCost)} `}= <b>${kc(r.noFuel ? r.afterFee : r.net)}</b></span>
+        </div>`).join('')}
+    </div>
+    <div class="sheet-actions one"><button type="button" class="btn" data-close>Закрити</button></div>`, () => {});
+}
+
 // Одометр перед заправкою з датою date (без самої редагованої заправки).
 function prevOdo(date, fuel) {
   const tmp = { id: '_tmp', date, kmSince: 0, ts: fuel ? fuel.ts || 0 : Date.now() };
@@ -552,8 +598,9 @@ $('#tabs').addEventListener('click', (e) => {
 });
 
 main.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-act],[data-edit-day],[data-edit-fuel]');
+  const t = e.target.closest('[data-act],[data-edit-day],[data-edit-fuel],[data-week]');
   if (!t) return;
+  if (t.dataset.week) return weekSheet(t.dataset.week);
   if (t.dataset.editDay) return dayForm(state.days.find((x) => x.id === t.dataset.editDay));
   if (t.dataset.editFuel) return fuelForm(state.fuels.find((x) => x.id === t.dataset.editFuel));
   const act = t.dataset.act;
