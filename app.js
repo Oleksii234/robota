@@ -269,7 +269,13 @@ function closeSheet() {
 }
 overlay.addEventListener('click', (e) => { if (e.target === overlay) closeSheet(); });
 sheet.addEventListener('click', (e) => {
-  if (e.target.closest('[data-close]')) { e.preventDefault(); closeSheet(); }
+  if (e.target.closest('[data-close]')) { e.preventDefault(); closeSheet(); return; }
+  // Минуле місце заправки: натиснув — і воно вписалось
+  const chip = e.target.closest('[data-place]');
+  if (chip) {
+    sheet.querySelector('[name=place]').value = chip.dataset.place;
+    sheet.querySelectorAll('.chip').forEach((b) => b.classList.toggle('on', b === chip));
+  }
 });
 // Enter / «Далі» на клавіатурі переходить до наступного поля, на останньому — зберігає.
 sheet.addEventListener('keydown', (e) => {
@@ -342,6 +348,8 @@ function fuelForm(fuel) {
     ${field('pricePerL', 'Ціна за літр, Kč', showNum(f.pricePerL), { mode: 'decimal', ph: 'необовʼязково' })}
     ${field('place', 'Де заправлявся', f.place, { list: 'places', ph: 'напр. Orlen біля дому' })}
     <datalist id="places">${places.map((p) => `<option value="${esc(p)}">`).join('')}</datalist>
+    ${places.length ? `<div class="chips" role="group" aria-label="Минулі заправки">${places.slice(0, 12).map((p) =>
+      `<button type="button" class="chip" data-place="${esc(p)}">${esc(p)}</button>`).join('')}</div>` : ''}
     <div class="muted small" style="margin:4px 0 8px">З бортового компʼютера — від минулої заправки до цієї:</div>
     <div class="grid2">
       ${field('kmSince', 'Проїхав, км', showNum(f.kmSince), { mode: 'decimal', ph: '0' })}

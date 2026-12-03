@@ -179,3 +179,11 @@ main {
   background: var(--accent-soft); color: var(--text); font-weight: 600;
 }
 .stack { display: grid; gap: 10px; }
+
+/* Минулі місця заправки — натиснув і вписалось */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 12px; }
+.chip {
+  border: 1px solid var(--line); background: var(--bg); color: var(--text);
+  border-radius: 999px; padding: 8px 12px; font-size: 15px; cursor: pointer; touch-action: manipulation;
+}
+.chip.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
